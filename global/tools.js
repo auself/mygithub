@@ -8,8 +8,14 @@ window.TOOL_CATEGORIES = [
 ];
 
 window.TOOLS = [
-  // Example for a future tool:
-  // { id: "pdf-merger", name: "PDF Merger", category: "pdf",
-  //   description: "Combine multiple PDF files into one.", keywords: ["combine", "join"],
-  //   icon: "file-plus-2", path: "PDF Tools/PDF Merger/index.html", status: "planned" }
+  {
+    id: "pdf-merger",
+    name: "PDF Merger",
+    category: "pdf",
+    description: "Combine multiple PDF files into one document.",
+    keywords: ["merge", "combine", "join", "append", "documents"],
+    icon: "file-plus-2",
+    path: "PDF Tools/PDF Merger/index.html",
+    status: "available"
+  }
 ];
