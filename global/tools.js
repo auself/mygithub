@@ -1,0 +1,15 @@
+/* Central registry: add tools here to make them discoverable in the dashboard.
+   status: "available" displays a tool; "planned" keeps it out of the live catalogue. */
+window.TOOL_CATEGORIES = [
+  { id: "pdf", name: "PDF Tools", description: "Work with PDF documents.", icon: "file-pdf", color: "pdf" },
+  { id: "image", name: "Image Tools", description: "Resize, crop and convert images.", icon: "image", color: "image" },
+  { id: "calculators", name: "Calculators", description: "Quick everyday calculations.", icon: "calculator", color: "calculator" },
+  { id: "converters", name: "Converters", description: "Convert units and file formats.", icon: "refresh-cw", color: "converters" }
+];
+
+window.TOOLS = [
+  // Example for a future tool:
+  // { id: "pdf-merger", name: "PDF Merger", category: "pdf",
+  //   description: "Combine multiple PDF files into one.", keywords: ["combine", "join"],
+  //   icon: "file-plus-2", path: "PDF Tools/PDF Merger/index.html", status: "planned" }
+];
