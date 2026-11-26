@@ -19,6 +19,9 @@ Open `index.html` in a modern browser. Bootstrap and Lucide load from jsDelivr. 
 ## Register a tool
 Add an entry to `window.TOOLS` in `global/tools.js` with `id`, `name`, `category`, `description`, `keywords`, `icon`, `path`, and `status: "available"`. Only available tools appear in the catalogue.
 
+## First tool: PDF Merger
+Open `PDF Tools/PDF Merger/index.html` directly, or launch it from the dashboard. It merges selected PDFs locally in the browser, supports reordering and removing files, and downloads the result. It uses the pinned PDF-Lib 1.17.1 CDN build; the library must load before merging. The current guardrails are 50 files and 150 MB combined.
+
 ## Principles
 - Keep each tool independently runnable.
 - Prefer client-side processing for user files.
