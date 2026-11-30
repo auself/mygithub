@@ -27,5 +27,15 @@ window.TOOLS = [
     icon: "file-minus",
     path: "PDF Tools/PDF Splitter/index.html",
     status: "available"
+  },
+  {
+    id: "pdf-to-image",
+    name: "PDF to Image Converter",
+    category: "pdf",
+    description: "Convert PDF pages to PNG, JPG or WebP images with adjustable quality and resolution.",
+    keywords: ["pdf", "image", "png", "jpg", "jpeg", "webp", "convert", "export", "compression", "dpi"],
+    icon: "images",
+    path: "PDF Tools/PDF to Image Converter/index.html",
+    status: "available"
   }
 ];
