@@ -17,5 +17,15 @@ window.TOOLS = [
     icon: "file-plus-2",
     path: "PDF Tools/PDF Merger/index.html",
     status: "available"
+  },
+  {
+    id: "pdf-splitter",
+    name: "PDF Splitter",
+    category: "pdf",
+    description: "Split a PDF into individual pages or extract selected page ranges.",
+    keywords: ["split", "extract", "pages", "separate", "range"],
+    icon: "file-minus",
+    path: "PDF Tools/PDF Splitter/index.html",
+    status: "available"
   }
 ];
