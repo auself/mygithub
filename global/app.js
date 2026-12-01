@@ -125,7 +125,7 @@
     }
 
     $("#page-content").innerHTML = html;
-    $("#hero").hidden = page !== "home" || Boolean(normalizedQuery);
+    $("#hero").hidden = page !== "home";
     document.querySelectorAll("[data-page]").forEach(button => {
       button.classList.toggle("active", button.dataset.page === page);
     });
