@@ -18,7 +18,7 @@
     <section class="intro mb-4">
       <p class="eyebrow mb-2">PDF TOOLS</p>
       <h1 class="display-6 fw-semibold mb-2">PDF to Word (DOCX)</h1>
-      <p class="text-secondary mb-0">Turn selectable PDF text into an editable Microsoft Word document. Your file is processed locally in your browser.</p>
+      <p class="text-secondary mb-0">Convert digital or scanned PDFs into Word. OCR and document processing run locally in your browser.</p>
     </section>
     <section class="workspace">
       <div id="drop-zone" class="drop-zone text-center" tabindex="0" role="button" aria-label="Choose a PDF file or drop it here">
@@ -38,6 +38,23 @@
         </div>
         <div class="settings-grid">
           <div>
+            <label for="ocr-language" class="form-label fw-medium">OCR language</label>
+            <select id="ocr-language" class="form-select">
+              <option value="eng">English</option>
+              <option value="ben">Bengali</option>
+              <option value="eng+ben">English + Bengali</option>
+            </select>
+            <div class="form-text">Used for scanned pages that need text recognition.</div>
+          </div>
+          <div>
+            <label for="output-mode" class="form-label fw-medium">Conversion style</label>
+            <select id="output-mode" class="form-select">
+              <option value="editable">Editable text (best-effort layout)</option>
+              <option value="faithful">Preserve original page appearance</option>
+            </select>
+            <div class="form-text">Faithful mode keeps each page visually intact; OCR text is included for searching and copying.</div>
+          </div>
+          <div>
             <label for="output-name" class="form-label fw-medium">Word document filename</label>
             <input id="output-name" class="form-control" type="text" maxlength="100" placeholder="converted-document">
             <div class="form-text">The .docx extension is added automatically.</div>
@@ -56,7 +73,7 @@
           <div class="form-text">Pages are numbered from 1. The selected pages are added in ascending order.</div>
         </div>
         <div class="notice mt-3">
-          <strong>Important:</strong> This converter extracts selectable text and basic paragraph flow. It does not perfectly preserve the original PDF layout, columns, tables, fonts or images. Scanned/image-only PDFs require OCR and may produce an empty document.
+          <strong>About layout:</strong> Editable mode rebuilds text with approximate paragraph flow; complex columns, tables and fonts may differ. Preserve original page appearance mode embeds each page as an image and adds recognized text, so the visual design stays intact but page content is not directly editable. OCR quality depends on scan clarity.
         </div>
         <div class="d-grid mt-4">
           <button type="button" class="btn btn-primary btn-lg" id="convert-button">Convert to Word (.docx)</button>
@@ -69,9 +86,11 @@
         <div class="progress" role="progressbar" aria-label="Conversion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-bar" class="progress-bar" style="width:0%"></div></div>
       </div>
     </section>
-    <footer class="tool-footer mt-4 small text-secondary"><span>Private by design · No files are uploaded</span><span>Powered by PDF.js and docx.js</span></footer>
+    <footer class="tool-footer mt-4 small text-secondary"><span>Private by design · No files are uploaded</span><span>Powered by PDF.js, Tesseract.js and docx.js</span></footer>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <script src="../../global/ocr.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
   <script src="script.js"></script>
 </body>
