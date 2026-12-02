@@ -42,8 +42,8 @@ window.TOOLS = [
     id: "pdf-to-word",
     name: "PDF to Word (DOCX)",
     category: "pdf",
-    description: "Extract selectable PDF text into an editable Microsoft Word document.",
-    keywords: ["pdf", "word", "docx", "microsoft word", "convert", "document", "text extraction"],
+    description: "Convert digital or scanned PDFs to Word with shared OCR and an option to preserve original page appearance.",
+    keywords: ["pdf", "word", "docx", "microsoft word", "convert", "document", "text extraction", "ocr", "scanned pdf", "layout preservation", "tesseract"],
     icon: "file-ms-word",
     path: "PDF Tools/PDF to Word (DOCX)/index.html",
     status: "available"
