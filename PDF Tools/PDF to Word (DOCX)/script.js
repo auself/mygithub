@@ -92,12 +92,12 @@
       for (const item of line.items) {
         if (previous) {
           const gap = item.x - (previous.x + previous.width);
-          if (gap > Math.max(1.5, item.fontSize * 0.16) && !/\\s$/.test(text) && !/^\\s/.test(item.text)) text += " ";
+          if (gap > Math.max(1.5, item.fontSize * 0.16) && !/\s$/.test(text) && !/^\s/.test(item.text)) text += " ";
         }
         text += item.text; previous = item;
       }
       const first = line.items[0];
-      return { text: text.replace(/\\s+/g, " ").trim(), x: first ? first.x : 0, y: line.y,
+      return { text: text.replace(/\s+/g, " ").trim(), x: first ? first.x : 0, y: line.y,
         fontSize: line.items.reduce((sum, item) => sum + item.fontSize, 0) / Math.max(1, line.items.length) };
     }).filter(line => line.text).sort((a, b) => b.y - a.y);
   }
@@ -180,7 +180,7 @@
         const nativeLines = extractLines(content.items);
         let layoutLines = nativeLines;
         let pageText = nativeLines.map(line => line.text).join("\n");
-        if (pageText.replace(/\\s/g, "").length < 5) {
+        if (pageText.replace(/\s/g, "").length < 5) {
           if (!ocrWorker) {
             progress(Math.round((i / pages.length) * 82), "Loading OCR language data…");
             ocrWorker = await MyToolsOCR.createWorker(language, (fraction, label) => {
@@ -192,7 +192,7 @@
           pageText = recognized.text;
           layoutLines = ocrLines(recognized.words, mode === "faithful" ? 1.5 : 1.35);
           if (!layoutLines.length && pageText) {
-            layoutLines = pageText.split(/\\r?\\n/).filter(Boolean).map((text, index) => ({ text, x: 0, y: page.getViewport({ scale: 1 }).height - 18 - index * 14, fontSize: 11 }));
+            layoutLines = pageText.split(/\r?\n/).filter(Boolean).map((text, index) => ({ text, x: 0, y: page.getViewport({ scale: 1 }).height - 18 - index * 14, fontSize: 11 }));
           }
         }
         extractedCharacters += pageText.length;
@@ -254,7 +254,7 @@
             text: "Page " + item.page,
             heading: docx.HeadingLevel.HEADING_2
           }));
-          for (const line of item.text.split(/\\r?\\n/).map(value => value.trim()).filter(Boolean)) {
+          for (const line of item.text.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
             transcriptParagraphs.push(new docx.Paragraph({
               children: [new docx.TextRun({ text: line, size: 20 })],
               spacing: { after: 70 }
