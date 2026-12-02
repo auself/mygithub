@@ -1,4 +1,4 @@
-/* Central registry: add tools here to make them discoverable in the dashboard.
+/* Central registry: add tools here to make them discoverable in the tools collection.
    status: "available" displays a tool; "planned" keeps it out of the live catalogue. */
 window.TOOL_CATEGORIES = [
   { id: "pdf", name: "PDF Tools", description: "Work with PDF documents.", icon: "file-pdf", color: "pdf" },
@@ -36,6 +36,16 @@ window.TOOLS = [
     keywords: ["pdf", "image", "png", "jpg", "jpeg", "webp", "convert", "export", "compression", "dpi"],
     icon: "images",
     path: "PDF Tools/PDF to Image Converter/index.html",
+    status: "available"
+  },
+  {
+    id: "pdf-to-word",
+    name: "PDF to Word (DOCX)",
+    category: "pdf",
+    description: "Extract selectable PDF text into an editable Microsoft Word document.",
+    keywords: ["pdf", "word", "docx", "microsoft word", "convert", "document", "text extraction"],
+    icon: "file-ms-word",
+    path: "PDF Tools/PDF to Word (DOCX)/index.html",
     status: "available"
   }
 ];
