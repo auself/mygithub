@@ -49,10 +49,10 @@
           <div>
             <label for="output-mode" class="form-label fw-medium">Conversion style</label>
             <select id="output-mode" class="form-select">
-              <option value="editable">Editable text (best-effort layout)</option>
-              <option value="faithful">Preserve original page appearance</option>
+              <option value="editable">Editable text + original layout (recommended)</option>
+              <option value="faithful">Exact page appearance (not editable)</option>
             </select>
-            <div class="form-text">Faithful mode keeps each page visually intact; OCR text is included for searching and copying.</div>
+            <div class="form-text">Editable mode rebuilds text at approximate original positions and sizes. Exact appearance mode uses page images with a separate OCR transcript.</div>
           </div>
           <div>
             <label for="output-name" class="form-label fw-medium">Word document filename</label>
@@ -73,7 +73,7 @@
           <div class="form-text">Pages are numbered from 1. The selected pages are added in ascending order.</div>
         </div>
         <div class="notice mt-3">
-          <strong>About layout:</strong> Editable mode rebuilds text with approximate paragraph flow; complex columns, tables and fonts may differ. Preserve original page appearance mode embeds each page as an image and adds recognized text, so the visual design stays intact but page content is not directly editable. OCR quality depends on scan clarity.
+          <strong>About layout:</strong> Recommended: Editable text + original layout reconstructs text positions, line spacing and approximate font sizes so you can edit the result in Word. Complex columns, tables, graphics and unusual fonts may still need adjustment. Exact page appearance mode embeds page images and adds an OCR transcript; it looks closer to the PDF but the page content is not directly editable. OCR quality depends on scan clarity.
         </div>
         <div class="d-grid mt-4">
           <button type="button" class="btn btn-primary btn-lg" id="convert-button">Convert to Word (.docx)</button>
