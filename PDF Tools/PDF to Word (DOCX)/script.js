@@ -110,7 +110,7 @@
 
   async function convert() {
     if (state.busy || !state.file || !state.pageCount) return;
-    if (!window.pdfjsLib || !window.docx) {
+    if (!window.pdfjsLib || !window.docx || !window.MyToolsOCR || !window.Tesseract) {
       status("A required library did not load. Connect to the internet and reload this page.", "error"); return;
     }
     let pages;
@@ -120,45 +120,119 @@
         : parsePages(el("page-ranges").value, state.pageCount);
     } catch (error) { status(error.message, "error"); return; }
 
+    const mode = el("output-mode").value;
+    const language = el("ocr-language").value || "eng";
     state.busy = true;
     convertButton.disabled = true;
     el("change-file").disabled = true;
     status("");
     progress(0, "Opening PDF…");
-    let pdf = null;
+    let pdf = null, ocrWorker = null;
     try {
       pdf = await pdfjsLib.getDocument({ data: await state.file.arrayBuffer() }).promise;
-      const paragraphs = [];
+      const editableParagraphs = [];
+      const faithfulSections = [];
+      const transcript = [];
       let extractedCharacters = 0;
       for (let i = 0; i < pages.length; i++) {
         const pageNumber = pages[i];
         const page = await pdf.getPage(pageNumber);
+        const viewport = page.getViewport({ scale: mode === "faithful" ? 1.5 : 1.35 });
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d", { alpha: false });
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvasContext: context, viewport }).promise;
+
         const content = await page.getTextContent({ includeMarkedContent: false });
-        const lines = extractLines(content.items);
-        for (const line of lines) {
-          extractedCharacters += line.length;
-          paragraphs.push(new docx.Paragraph({
-            children: [new docx.TextRun({ text: line, size: 22 })],
-            spacing: { after: 100, line: 276 }
-          }));
+        const nativeLines = extractLines(content.items);
+        let pageText = nativeLines.join("\\n");
+        if (pageText.replace(/\\s/g, "").length < 5) {
+          if (!ocrWorker) {
+            progress(Math.round((i / pages.length) * 82), "Loading OCR language data…");
+            ocrWorker = await MyToolsOCR.createWorker(language, (fraction, label) => {
+              const percent = Math.round(((i + Math.max(0, Math.min(1, fraction))) / pages.length) * 82);
+              progress(percent, label || "Recognizing text");
+            });
+          }
+          const recognized = await MyToolsOCR.recognizeCanvas(canvas, ocrWorker);
+          pageText = recognized.text;
         }
-        if (i < pages.length - 1) paragraphs.push(new docx.Paragraph({ children: [new docx.PageBreak()] }));
+        extractedCharacters += pageText.length;
+        transcript.push({ page: pageNumber, text: pageText });
+
+        if (mode === "faithful") {
+          const dataUrl = canvas.toDataURL("image/png");
+          const base64 = dataUrl.split(",")[1];
+          const binary = atob(base64);
+          const bytes = new Uint8Array(binary.length);
+          for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
+          const pageWidthPoints = viewport.width / 1.5;
+          const pageHeightPoints = viewport.height / 1.5;
+          const imageWidth = Math.round(pageWidthPoints * 4 / 3);
+          const imageHeight = Math.round(pageHeightPoints * 4 / 3);
+          faithfulSections.push({
+            properties: {
+              page: {
+                size: { width: Math.round(pageWidthPoints * 20), height: Math.round(pageHeightPoints * 20) },
+                margin: { top: 0, right: 0, bottom: 0, left: 0 }
+              }
+            },
+            children: [new docx.Paragraph({
+              spacing: { before: 0, after: 0, line: 240 },
+              children: [new docx.ImageRun({
+                data: bytes,
+                transformation: { width: imageWidth, height: imageHeight }
+              })]
+            })]
+          });
+        } else {
+          const lines = pageText.split(/\\r?\\n/).map(line => line.trim()).filter(Boolean);
+          for (const line of lines) {
+            editableParagraphs.push(new docx.Paragraph({
+              children: [new docx.TextRun({ text: line, size: 22 })],
+              spacing: { after: 100, line: 276 }
+            }));
+          }
+          if (i < pages.length - 1) editableParagraphs.push(new docx.Paragraph({ children: [new docx.PageBreak()] }));
+        }
         page.cleanup();
-        progress(Math.round(((i + 1) / pages.length) * 82), "Extracting page " + (i + 1) + " of " + pages.length);
+        canvas.width = 1; canvas.height = 1;
+        progress(Math.round(((i + 1) / pages.length) * 82), "Processing page " + (i + 1) + " of " + pages.length);
       }
 
-      if (extractedCharacters < 5 || paragraphs.length === 0) {
-        throw new Error("No selectable text was found in the selected pages. This PDF may contain scanned images; OCR is required before conversion.");
+      if (extractedCharacters < 1 && mode !== "faithful") {
+        throw new Error("No text could be recognized. Try a clearer scan or another OCR language.");
       }
       progress(88, "Building Word document…");
+      let sections;
+      if (mode === "faithful") {
+        const transcriptParagraphs = [
+          new docx.Paragraph({ text: "Recognized text (OCR)", heading: docx.HeadingLevel.HEADING_1 })
+        ];
+        for (const item of transcript) {
+          transcriptParagraphs.push(new docx.Paragraph({
+            text: "Page " + item.page,
+            heading: docx.HeadingLevel.HEADING_2
+          }));
+          for (const line of item.text.split(/\\r?\\n/).map(value => value.trim()).filter(Boolean)) {
+            transcriptParagraphs.push(new docx.Paragraph({
+              children: [new docx.TextRun({ text: line, size: 20 })],
+              spacing: { after: 70 }
+            }));
+          }
+        }
+        sections = faithfulSections.concat([{ properties: {}, children: transcriptParagraphs }]);
+      } else {
+        sections = [{ properties: {}, children: editableParagraphs }];
+      }
       const document = new docx.Document({
         creator: "My Tools",
         title: safeFilename(el("output-name").value),
-        description: "Text extracted from a PDF using My Tools.",
-        sections: [{
-          properties: {},
-          children: paragraphs
-        }]
+        description: mode === "faithful"
+          ? "Original PDF page images with OCR text transcript."
+          : "Editable text extracted from a PDF using My Tools OCR.",
+        sections
       });
       const blob = await docx.Packer.toBlob(document);
       progress(96, "Preparing download…");
@@ -168,12 +242,18 @@
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
       progress(100, "Done — your Word document is ready.");
-      status("Converted " + pages.length + (pages.length === 1 ? " page" : " pages") + " and extracted " + extractedCharacters.toLocaleString() + " characters. Downloaded " + safeFilename(el("output-name").value) + ".docx.", "success");
+      status("Converted " + pages.length + (pages.length === 1 ? " page" : " pages") +
+        ". Recognized " + extractedCharacters.toLocaleString() + " characters. " +
+        (mode === "faithful" ? "Original page appearance preserved as images; OCR text is included after the pages." : "Editable text created with best-effort layout.") +
+        " Downloaded " + safeFilename(el("output-name").value) + ".docx.", "success");
     } catch (error) {
       console.error("PDF to Word conversion failed:", error);
       status(error && error.message ? error.message : "Could not convert this PDF.", "error");
       el("progress-wrap").classList.add("d-none");
     } finally {
+      if (ocrWorker) {
+        try { await MyToolsOCR.terminateWorker(language); } catch (workerError) { console.warn(workerError); }
+      }
       if (pdf) await pdf.destroy();
       state.busy = false;
       convertButton.disabled = false;
