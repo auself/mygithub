@@ -226,7 +226,7 @@
       } else {
         sections = [{ properties: {}, children: editableParagraphs }];
       }
-      const document = new docx.Document({
+      const wordDocument = new docx.Document({
         creator: "My Tools",
         title: safeFilename(el("output-name").value),
         description: mode === "faithful"
@@ -234,7 +234,7 @@
           : "Editable text extracted from a PDF using My Tools OCR.",
         sections
       });
-      const blob = await docx.Packer.toBlob(document);
+      const blob = await docx.Packer.toBlob(wordDocument);
       progress(96, "Preparing download…");
       const url = URL.createObjectURL(blob);
       const link = documentCreateLink(url, safeFilename(el("output-name").value) + ".docx");
