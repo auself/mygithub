@@ -75,37 +75,69 @@
 
   function extractLines(items) {
     const positioned = items.filter(item => item.str && item.str.trim()).map(item => ({
-      text: item.str,
-      x: item.transform ? item.transform[4] : 0,
+      text: item.str, x: item.transform ? item.transform[4] : 0,
       y: item.transform ? item.transform[5] : 0,
-      fontSize: item.transform ? Math.max(1, Math.abs(item.transform[3]) || Math.abs(item.transform[0]) || 10) : 10,
-      width: item.width || 0,
-      eol: Boolean(item.hasEOL)
+      fontSize: item.transform ? Math.max(5, Math.abs(item.transform[3]) || Math.abs(item.transform[0]) || 10) : 10,
+      width: item.width || 0
     })).sort((a, b) => Math.abs(b.y - a.y) > 2 ? b.y - a.y : a.x - b.x);
-
     const lines = [];
     for (const item of positioned) {
       let line = lines.find(candidate => Math.abs(candidate.y - item.y) <= Math.max(2, item.fontSize * 0.22));
-      if (!line) {
-        line = { y: item.y, items: [] };
-        lines.push(line);
-      }
+      if (!line) { line = { y: item.y, items: [] }; lines.push(line); }
       line.items.push(item);
     }
-    lines.sort((a, b) => b.y - a.y);
     return lines.map(line => {
       line.items.sort((a, b) => a.x - b.x);
       let text = "", previous = null;
       for (const item of line.items) {
         if (previous) {
           const gap = item.x - (previous.x + previous.width);
-          if (gap > Math.max(1.5, item.fontSize * 0.16) && !/\s$/.test(text) && !/^\s/.test(item.text)) text += " ";
+          if (gap > Math.max(1.5, item.fontSize * 0.16) && !/\\s$/.test(text) && !/^\\s/.test(item.text)) text += " ";
         }
-        text += item.text;
-        previous = item;
+        text += item.text; previous = item;
       }
-      return text.replace(/\s+/g, " ").trim();
-    }).filter(Boolean);
+      const first = line.items[0];
+      return { text: text.replace(/\\s+/g, " ").trim(), x: first ? first.x : 0, y: line.y,
+        fontSize: line.items.reduce((sum, item) => sum + item.fontSize, 0) / Math.max(1, line.items.length) };
+    }).filter(line => line.text).sort((a, b) => b.y - a.y);
+  }
+
+  function ocrLines(words, scale) {
+    const positioned = (words || []).filter(word => word.text && word.bbox).map(word => ({
+      text: word.text, x: word.bbox.x0 / scale,
+      y: (word.bbox.y0 + word.bbox.y1) / (2 * scale),
+      height: (word.bbox.y1 - word.bbox.y0) / scale
+    })).sort((a, b) => Math.abs(a.y - b.y) > 3 ? a.y - b.y : a.x - b.x);
+    const lines = [];
+    for (const word of positioned) {
+      let line = lines.find(candidate => Math.abs(candidate.y - word.y) <= Math.max(2.5, word.height * 0.35));
+      if (!line) { line = { y: word.y, words: [] }; lines.push(line); }
+      line.words.push(word);
+    }
+    return lines.map(line => {
+      line.words.sort((a, b) => a.x - b.x);
+      const first = line.words[0];
+      return { text: line.words.map(word => word.text).join(" "), x: first ? first.x : 0, y: line.y,
+        fontSize: line.words.reduce((sum, word) => sum + word.height * 0.78, 0) / Math.max(1, line.words.length) };
+    }).filter(line => line.text.trim()).sort((a, b) => a.y - b.y);
+  }
+
+  function makeLayoutParagraphs(lines, pageHeight) {
+    const ordered = lines.slice().sort((a, b) => b.y - a.y);
+    const paragraphs = [];
+    let previousBottom = 0;
+    ordered.forEach((line, index) => {
+      const size = Math.max(7, Math.min(36, line.fontSize || 11));
+      const top = pageHeight - line.y - size;
+      const gap = index === 0 ? Math.max(0, top) : Math.max(0, top - previousBottom);
+      paragraphs.push(new docx.Paragraph({
+        children: [new docx.TextRun({ text: line.text, size: Math.round(size * 2) })],
+        indent: { left: Math.max(0, Math.round((line.x || 0) * 20)) },
+        spacing: { before: Math.round(gap * 20), after: 0, line: 240 }
+      }));
+      previousBottom = top + size;
+    });
+    return paragraphs;
   }
 
   async function convert() {
@@ -130,7 +162,7 @@
     let pdf = null, ocrWorker = null;
     try {
       pdf = await pdfjsLib.getDocument({ data: await state.file.arrayBuffer() }).promise;
-      const editableParagraphs = [];
+      const editableSections = [];
       const faithfulSections = [];
       const transcript = [];
       let extractedCharacters = 0;
@@ -146,7 +178,8 @@
 
         const content = await page.getTextContent({ includeMarkedContent: false });
         const nativeLines = extractLines(content.items);
-        let pageText = nativeLines.join("\\n");
+        let layoutLines = nativeLines;
+        let pageText = nativeLines.map(line => line.text).join("\n");
         if (pageText.replace(/\\s/g, "").length < 5) {
           if (!ocrWorker) {
             progress(Math.round((i / pages.length) * 82), "Loading OCR language data…");
@@ -157,6 +190,10 @@
           }
           const recognized = await MyToolsOCR.recognizeCanvas(canvas, ocrWorker);
           pageText = recognized.text;
+          layoutLines = ocrLines(recognized.words, mode === "faithful" ? 1.5 : 1.35);
+          if (!layoutLines.length && pageText) {
+            layoutLines = pageText.split(/\\r?\\n/).filter(Boolean).map((text, index) => ({ text, x: 0, y: page.getViewport({ scale: 1 }).height - 18 - index * 14, fontSize: 11 }));
+          }
         }
         extractedCharacters += pageText.length;
         transcript.push({ page: pageNumber, text: pageText });
@@ -187,14 +224,16 @@
             })]
           });
         } else {
-          const lines = pageText.split(/\\r?\\n/).map(line => line.trim()).filter(Boolean);
-          for (const line of lines) {
-            editableParagraphs.push(new docx.Paragraph({
-              children: [new docx.TextRun({ text: line, size: 22 })],
-              spacing: { after: 100, line: 276 }
-            }));
-          }
-          if (i < pages.length - 1) editableParagraphs.push(new docx.Paragraph({ children: [new docx.PageBreak()] }));
+          const pageSize = page.getViewport({ scale: 1 });
+          editableSections.push({
+            properties: {
+              page: {
+                size: { width: Math.round(pageSize.width * 20), height: Math.round(pageSize.height * 20) },
+                margin: { top: 0, right: 0, bottom: 0, left: 0 }
+              }
+            },
+            children: makeLayoutParagraphs(layoutLines, pageSize.height)
+          });
         }
         page.cleanup();
         canvas.width = 1; canvas.height = 1;
@@ -224,14 +263,14 @@
         }
         sections = faithfulSections.concat([{ properties: {}, children: transcriptParagraphs }]);
       } else {
-        sections = [{ properties: {}, children: editableParagraphs }];
+        sections = editableSections;
       }
       const wordDocument = new docx.Document({
         creator: "My Tools",
         title: safeFilename(el("output-name").value),
         description: mode === "faithful"
           ? "Original PDF page images with OCR text transcript."
-          : "Editable text extracted from a PDF using My Tools OCR.",
+          : "Editable text with reconstructed page positions and typography.",
         sections
       });
       const blob = await docx.Packer.toBlob(wordDocument);
@@ -244,7 +283,7 @@
       progress(100, "Done — your Word document is ready.");
       status("Converted " + pages.length + (pages.length === 1 ? " page" : " pages") +
         ". Recognized " + extractedCharacters.toLocaleString() + " characters. " +
-        (mode === "faithful" ? "Original page appearance preserved as images; OCR text is included after the pages." : "Editable text created with best-effort layout.") +
+        (mode === "faithful" ? "Original page appearance preserved as images; OCR text is included after the pages." : "Editable text created with reconstructed line positions and approximate typography. Check complex columns and tables.") +
         " Downloaded " + safeFilename(el("output-name").value) + ".docx.", "success");
     } catch (error) {
       console.error("PDF to Word conversion failed:", error);
