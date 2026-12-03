@@ -44,15 +44,17 @@
               <option value="ben">Bengali</option>
               <option value="eng+ben">English + Bengali</option>
             </select>
-            <div class="form-text">Used for scanned pages that need text recognition.</div>
+            <div class="form-text">Used for scanned pages and text embedded in images.</div>
+            <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="ocr-images" checked><label class="form-check-label small" for="ocr-images">Also recognize text inside images</label></div>
           </div>
           <div>
             <label for="output-mode" class="form-label fw-medium">Conversion style</label>
             <select id="output-mode" class="form-select">
-              <option value="editable">Editable text + original layout (recommended)</option>
+              <option value="layout">Layout-faithful + editable text (recommended)</option>
+              <option value="editable">Reflowable editable text (best-effort)</option>
               <option value="faithful">Exact page appearance (not editable)</option>
             </select>
-            <div class="form-text">Editable mode rebuilds text at approximate original positions and sizes. Exact appearance mode uses page images with a separate OCR transcript.</div>
+            <div class="form-text">Layout-faithful mode keeps the original page design and adds editable text over it. Reflowable mode rebuilds the text as normal Word content.</div>
           </div>
           <div>
             <label for="output-name" class="form-label fw-medium">Word document filename</label>
@@ -73,7 +75,7 @@
           <div class="form-text">Pages are numbered from 1. The selected pages are added in ascending order.</div>
         </div>
         <div class="notice mt-3">
-          <strong>About layout:</strong> Recommended: Editable text + original layout reconstructs text positions, line spacing and approximate font sizes. Detected table regions are rebuilt as editable Word tables. Complex merged cells, nested tables, graphics and unusual fonts may still need adjustment. Exact page appearance mode embeds page images and adds an OCR transcript; it looks closer to the PDF but the page content is not directly editable. OCR quality depends on scan clarity.
+          <strong>About layout:</strong> Layout-faithful mode preserves each PDF page as a high-resolution design layer, then overlays editable text extracted from the PDF. It also uses OCR for scanned pages and, optionally, text embedded in images. Tables, graphics, colors and spacing retain their original appearance; the background artwork is fixed while the overlaid text can be edited. Reflowable mode creates normal Word paragraphs and best-effort editable tables, but may change the design. Exact appearance mode keeps page images only and adds a separate OCR transcript.
         </div>
         <div class="d-grid mt-4">
           <button type="button" class="btn btn-primary btn-lg" id="convert-button">Convert to Word (.docx)</button>
