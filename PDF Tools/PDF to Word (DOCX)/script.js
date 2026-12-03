@@ -75,10 +75,10 @@
 
   function extractLines(items) {
     const positioned = items.filter(item => item.str && item.str.trim()).map(item => ({
-      text: item.str, x: item.transform ? item.transform[4] : 0,
+      text: item.str.trim(), x: item.transform ? item.transform[4] : 0,
       y: item.transform ? item.transform[5] : 0,
       fontSize: item.transform ? Math.max(5, Math.abs(item.transform[3]) || Math.abs(item.transform[0]) || 10) : 10,
-      width: item.width || 0
+      width: item.width || Math.max(3, item.str.length * 4)
     })).sort((a, b) => Math.abs(b.y - a.y) > 2 ? b.y - a.y : a.x - b.x);
     const lines = [];
     for (const item of positioned) {
@@ -88,17 +88,27 @@
     }
     return lines.map(line => {
       line.items.sort((a, b) => a.x - b.x);
-      let text = "", previous = null;
+      const segments = [];
+      let current = null;
       for (const item of line.items) {
-        if (previous) {
-          const gap = item.x - (previous.x + previous.width);
-          if (gap > Math.max(1.5, item.fontSize * 0.16) && !/\s$/.test(text) && !/^\s/.test(item.text)) text += " ";
+        const gap = current ? item.x - (current.x + current.width) : 0;
+        if (!current || gap > Math.max(10, item.fontSize * 1.7)) {
+          current = { text: item.text, x: item.x, width: item.width, fontSize: item.fontSize };
+          segments.push(current);
+        } else {
+          if (gap > Math.max(1.5, item.fontSize * 0.16) && !/\\s$/.test(current.text)) current.text += " ";
+          current.text += item.text;
+          current.width = Math.max(current.width, item.x + item.width - current.x);
+          current.fontSize = Math.max(current.fontSize, item.fontSize);
         }
-        text += item.text; previous = item;
       }
-      const first = line.items[0];
-      return { text: text.replace(/\s+/g, " ").trim(), x: first ? first.x : 0, y: line.y,
-        fontSize: line.items.reduce((sum, item) => sum + item.fontSize, 0) / Math.max(1, line.items.length) };
+      const first = segments[0];
+      return {
+        text: segments.map(segment => segment.text).join(" ").replace(/\\s+/g, " ").trim(),
+        x: first ? first.x : 0, y: line.y,
+        fontSize: line.items.reduce((sum, item) => sum + item.fontSize, 0) / Math.max(1, line.items.length),
+        segments
+      };
     }).filter(line => line.text).sort((a, b) => b.y - a.y);
   }
 
@@ -106,38 +116,125 @@
     const positioned = (words || []).filter(word => word.text && word.bbox).map(word => ({
       text: word.text, x: word.bbox.x0 / scale,
       y: (word.bbox.y0 + word.bbox.y1) / (2 * scale),
-      height: (word.bbox.y1 - word.bbox.y0) / scale
+      width: (word.bbox.x1 - word.bbox.x0) / scale,
+      fontSize: Math.max(6, (word.bbox.y1 - word.bbox.y0) * 0.78 / scale)
     })).sort((a, b) => Math.abs(a.y - b.y) > 3 ? a.y - b.y : a.x - b.x);
     const lines = [];
     for (const word of positioned) {
-      let line = lines.find(candidate => Math.abs(candidate.y - word.y) <= Math.max(2.5, word.height * 0.35));
+      let line = lines.find(candidate => Math.abs(candidate.y - word.y) <= Math.max(2.5, word.fontSize * 0.35));
       if (!line) { line = { y: word.y, words: [] }; lines.push(line); }
       line.words.push(word);
     }
     return lines.map(line => {
       line.words.sort((a, b) => a.x - b.x);
-      const first = line.words[0];
-      return { text: line.words.map(word => word.text).join(" "), x: first ? first.x : 0, y: line.y,
-        fontSize: line.words.reduce((sum, word) => sum + word.height * 0.78, 0) / Math.max(1, line.words.length) };
+      const segments = [];
+      let current = null;
+      for (const word of line.words) {
+        const gap = current ? word.x - (current.x + current.width) : 0;
+        if (!current || gap > Math.max(10, word.fontSize * 1.8)) {
+          current = { text: word.text, x: word.x, width: word.width, fontSize: word.fontSize };
+          segments.push(current);
+        } else {
+          current.text += " " + word.text;
+          current.width = Math.max(current.width, word.x + word.width - current.x);
+        }
+      }
+      const first = segments[0];
+      return { text: segments.map(segment => segment.text).join(" ").trim(),
+        x: first ? first.x : 0, y: line.y,
+        fontSize: line.words.reduce((sum, word) => sum + word.fontSize, 0) / Math.max(1, line.words.length),
+        segments };
     }).filter(line => line.text.trim()).sort((a, b) => a.y - b.y);
   }
 
-  function makeLayoutParagraphs(lines, pageHeight) {
+  function makeLayoutChildren(lines, pageHeight, pageWidth) {
     const ordered = lines.slice().sort((a, b) => b.y - a.y);
-    const paragraphs = [];
-    let previousBottom = 0;
-    ordered.forEach((line, index) => {
-      const size = Math.max(7, Math.min(36, line.fontSize || 11));
-      const top = pageHeight - line.y - size;
-      const gap = index === 0 ? Math.max(0, top) : Math.max(0, top - previousBottom);
-      paragraphs.push(new docx.Paragraph({
-        children: [new docx.TextRun({ text: line.text, size: Math.round(size * 2) })],
-        indent: { left: Math.max(0, Math.round((line.x || 0) * 20)) },
+    const children = [];
+    let index = 0, previousBottom = 0;
+    while (index < ordered.length) {
+      const first = ordered[index];
+      const tableRows = [first];
+      let next = index + 1;
+      while (next < ordered.length) {
+        const candidate = ordered[next];
+        const prior = tableRows[tableRows.length - 1];
+        const gap = prior.y - candidate.y;
+        const font = Math.max(prior.fontSize || 10, candidate.fontSize || 10);
+        if (!candidate.segments || candidate.segments.length < 2 || gap > font * 2.8) break;
+        const starts = candidate.segments.map(cell => cell.x);
+        const priorStarts = prior.segments ? prior.segments.map(cell => cell.x) : [];
+        const aligned = starts.some(x => priorStarts.some(px => Math.abs(px - x) < 16));
+        if (!aligned || !prior.segments || prior.segments.length < 2) break;
+        tableRows.push(candidate);
+        next++;
+      }
+
+      if (tableRows.length >= 2) {
+        const anchors = [];
+        tableRows.forEach(row => row.segments.forEach(segment => {
+          if (!anchors.some(x => Math.abs(x - segment.x) < 16)) anchors.push(segment.x);
+        }));
+        anchors.sort((a, b) => a - b);
+        if (anchors.length >= 2 && anchors.length <= 12) {
+          const top = pageHeight - first.y - (first.fontSize || 10);
+          const spacer = Math.max(0, top - previousBottom);
+          if (spacer > 1) children.push(new docx.Paragraph({ text: "", spacing: { before: Math.round(spacer * 20), after: 0 } }));
+          const rows = tableRows.map(row => {
+            const cells = anchors.map(() => "");
+            row.segments.forEach(segment => {
+              let best = 0, distance = Infinity;
+              anchors.forEach((anchor, cellIndex) => {
+                const d = Math.abs(anchor - segment.x);
+                if (d < distance) { distance = d; best = cellIndex; }
+              });
+              cells[best] = cells[best] ? cells[best] + " " + segment.text : segment.text;
+            });
+            return new docx.TableRow({
+              children: cells.map((text, cellIndex) => new docx.TableCell({
+                width: { size: Math.max(400, Math.round(((anchors[cellIndex + 1] || pageWidth) - anchors[cellIndex]) * 20)), type: docx.WidthType.DXA },
+                margins: { top: 45, bottom: 45, left: 70, right: 70 },
+                children: [new docx.Paragraph({
+                  children: [new docx.TextRun({ text, size: Math.round(Math.max(7, Math.min(30, row.fontSize || 10)) * 2) })],
+                  spacing: { before: 0, after: 0 }
+                })]
+              }))
+            });
+          });
+          const widths = anchors.map((anchor, cellIndex) =>
+            Math.max(400, Math.round(((anchors[cellIndex + 1] || pageWidth) - anchor) * 20)));
+          children.push(new docx.Table({
+            rows,
+            width: { size: 100, type: docx.WidthType.PERCENTAGE },
+            columnWidths: widths,
+            indent: { size: Math.max(0, Math.round(anchors[0] * 20)), type: docx.WidthType.DXA },
+            borders: {
+              top: { style: docx.BorderStyle.SINGLE, size: 1, color: "D0D0D0" },
+              bottom: { style: docx.BorderStyle.SINGLE, size: 1, color: "D0D0D0" },
+              left: { style: docx.BorderStyle.SINGLE, size: 1, color: "D0D0D0" },
+              right: { style: docx.BorderStyle.SINGLE, size: 1, color: "D0D0D0" },
+              insideHorizontal: { style: docx.BorderStyle.SINGLE, size: 1, color: "D0D0D0" },
+              insideVertical: { style: docx.BorderStyle.SINGLE, size: 1, color: "D0D0D0" }
+            }
+          }));
+          const last = tableRows[tableRows.length - 1];
+          previousBottom = pageHeight - last.y + (last.fontSize || 10);
+          index += tableRows.length;
+          continue;
+        }
+      }
+
+      const size = Math.max(7, Math.min(36, first.fontSize || 11));
+      const top = pageHeight - first.y - size;
+      const gap = Math.max(0, top - previousBottom);
+      children.push(new docx.Paragraph({
+        children: [new docx.TextRun({ text: first.text, size: Math.round(size * 2) })],
+        indent: { left: Math.max(0, Math.round((first.x || 0) * 20)) },
         spacing: { before: Math.round(gap * 20), after: 0, line: 240 }
       }));
       previousBottom = top + size;
-    });
-    return paragraphs;
+      index++;
+    }
+    return children;
   }
 
   async function convert() {
@@ -232,7 +329,7 @@
                 margin: { top: 0, right: 0, bottom: 0, left: 0 }
               }
             },
-            children: makeLayoutParagraphs(layoutLines, pageSize.height)
+            children: makeLayoutChildren(layoutLines, pageSize.height, pageSize.width)
           });
         }
         page.cleanup();
