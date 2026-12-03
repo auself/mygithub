@@ -204,7 +204,7 @@
             Math.max(400, Math.round(((anchors[cellIndex + 1] || pageWidth) - anchor) * 20)));
           children.push(new docx.Table({
             rows,
-            width: { size: 100, type: docx.WidthType.PERCENTAGE },
+            width: { size: widths.reduce((sum, value) => sum + value, 0), type: docx.WidthType.DXA },
             columnWidths: widths,
             indent: { size: Math.max(0, Math.round(anchors[0] * 20)), type: docx.WidthType.DXA },
             borders: {
