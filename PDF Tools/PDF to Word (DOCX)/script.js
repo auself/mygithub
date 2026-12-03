@@ -257,7 +257,7 @@
         text: item.str.replace(/\s+/g, " ").trim(),
         x: m[4] / scale,
         y: (m[5] - fontSizePx * ascent) / scale,
-        width: Math.max(2, (item.width || item.str.length * fontSizePx * 0.45) / scale),
+        width: Math.max(2, item.width || (item.str.length * fontSizePx * 0.45 / scale)),
         height: Math.max(4, heightPx / scale),
         fontSize: fontSizePx / scale,
         font: /serif/i.test(family) && !/sans/i.test(family) ? "Times New Roman" :
