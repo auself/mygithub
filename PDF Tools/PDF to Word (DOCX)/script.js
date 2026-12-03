@@ -553,7 +553,7 @@
         const operatorList = mode === "layout" ? await page.getOperatorList() : null;
         const containsImages = mode === "layout" && pageHasImages(operatorList);
         const needsOcr = pageText.replace(/\s/g, "").length < 5 ||
-          (mode === "layout" && containsImages && ocrImages);
+          (mode === "layout" && ((containsImages && ocrImages) || (page.rotate % 360 !== 0)));
         let recognized = null;
         if (needsOcr) {
           if (!ocrWorker) {
@@ -584,6 +584,9 @@
             ? getOcrSegments(recognized.words, scale, nativeSegments)
             : [];
           embeddedOcrWords += ocrSegments.length;
+          if (nativeLines.length && ocrSegments.length) {
+            extractedCharacters += ocrSegments.reduce((total, segment) => total + segment.text.length, 0);
+          }
           const allSegments = nativeSegments.concat(ocrSegments);
           for (const segment of allSegments) {
             const sampled = sampleAndMaskText(context, segment, scale);
