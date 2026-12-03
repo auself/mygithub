@@ -237,6 +237,270 @@
     return children;
   }
 
+
+  function getNativeSegments(items, styles, viewport, scale) {
+    const output = [];
+    const matrix = viewport.transform;
+    for (const item of items || []) {
+      if (!item.str || !item.str.trim() || !item.transform) continue;
+      const m = pdfjsLib.Util.transform(matrix, item.transform);
+      const angle = Math.atan2(m[1], m[0]) * 180 / Math.PI;
+      if (Math.abs(angle) > 2) continue;
+      const fontSizePx = Math.max(5, Math.hypot(m[2], m[3]));
+      const style = (styles && styles[item.fontName]) || {};
+      const ascent = Number.isFinite(style.ascent) ? style.ascent : 0.8;
+      const descent = Number.isFinite(style.descent) ? style.descent : -0.2;
+      const heightPx = Math.max((item.height || 0) * scale, fontSizePx * (ascent - descent));
+      const family = style.fontFamily || "Arial";
+      const fontHints = family + " " + (item.fontName || "");
+      output.push({
+        text: item.str.replace(/\s+/g, " ").trim(),
+        x: m[4] / scale,
+        y: (m[5] - fontSizePx * ascent) / scale,
+        width: Math.max(2, (item.width || item.str.length * fontSizePx * 0.45) / scale),
+        height: Math.max(4, heightPx / scale),
+        fontSize: fontSizePx / scale,
+        font: /serif/i.test(family) && !/sans/i.test(family) ? "Times New Roman" :
+          /mono/i.test(family) ? "Courier New" : "Arial",
+        bold: /bold|black|semibold|demi/i.test(fontHints),
+        italics: /italic|oblique/i.test(fontHints),
+        source: "native"
+      });
+    }
+    return output;
+  }
+
+  function sampleAndMaskText(context, segment, scale) {
+    const pad = Math.max(1, Math.round(scale * 0.75));
+    const x = Math.max(0, Math.floor(segment.x * scale) - pad);
+    const y = Math.max(0, Math.floor(segment.y * scale) - pad);
+    const right = Math.min(context.canvas.width, Math.ceil((segment.x + segment.width) * scale) + pad);
+    const bottom = Math.min(context.canvas.height, Math.ceil((segment.y + segment.height) * scale) + pad);
+    const width = Math.max(1, right - x), height = Math.max(1, bottom - y);
+    let pixels;
+    try { pixels = context.getImageData(x, y, width, height).data; }
+    catch (_) { return { color: "202020", background: "FFFFFF" }; }
+
+    const ring = [[], [], []];
+    const foreground = new Map();
+    const bgKey = (r, g, b) => [r, g, b];
+    for (let py = 0; py < height; py++) {
+      for (let px = 0; px < width; px++) {
+        const at = (py * width + px) * 4;
+        if (pixels[at + 3] < 20) continue;
+        const r = pixels[at], g = pixels[at + 1], b = pixels[at + 2];
+        const edge = px === 0 || py === 0 || px === width - 1 || py === height - 1;
+        if (edge) {
+          ring[0].push(r); ring[1].push(g); ring[2].push(b);
+        }
+      }
+    }
+    const median = values => {
+      if (!values.length) return 255;
+      values.sort((a, b) => a - b);
+      return values[Math.floor(values.length / 2)];
+    };
+    const bg = [median(ring[0]), median(ring[1]), median(ring[2])];
+    for (let py = pad; py < height - pad; py++) {
+      for (let px = pad; px < width - pad; px++) {
+        const at = (py * width + px) * 4;
+        const r = pixels[at], g = pixels[at + 1], b = pixels[at + 2];
+        const distance = Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]);
+        if (distance < 48) continue;
+        const key = [Math.floor(r / 16), Math.floor(g / 16), Math.floor(b / 16)].join(",");
+        foreground.set(key, (foreground.get(key) || 0) + 1);
+      }
+    }
+    let bestKey = "", bestCount = 0;
+    for (const [key, count] of foreground) {
+      if (count > bestCount) { bestKey = key; bestCount = count; }
+    }
+    let fg = [32, 32, 32];
+    if (bestKey) fg = bestKey.split(",").map(value => Math.min(255, Number(value) * 16 + 8));
+    const hex = values => values.map(value => Math.round(value).toString(16).padStart(2, "0")).join("").toUpperCase();
+    context.fillStyle = "#" + hex(bg);
+    context.fillRect(x, y, width, height);
+    return { color: hex(fg), background: hex(bg) };
+  }
+
+  function pageHasImages(operatorList) {
+    if (!operatorList || !pdfjsLib.OPS) return false;
+    const names = [
+      "paintImageXObject", "paintInlineImageXObject", "paintImageMaskXObject",
+      "paintImageMaskXObjectGroup", "paintImageXObjectRepeat", "paintJpegXObject",
+      "paintInlineImageXObjectGroup"
+    ];
+    const ids = new Set(names.map(name => pdfjsLib.OPS[name]).filter(value => typeof value === "number"));
+    return (operatorList.fnArray || []).some(fn => ids.has(fn));
+  }
+
+  function overlapRatio(a, b) {
+    const left = Math.max(a.x, b.x), top = Math.max(a.y, b.y);
+    const right = Math.min(a.x + a.width, b.x + b.width);
+    const bottom = Math.min(a.y + a.height, b.y + b.height);
+    const intersection = Math.max(0, right - left) * Math.max(0, bottom - top);
+    return intersection / Math.max(1, a.width * a.height);
+  }
+
+  function getOcrSegments(words, scale, nativeSegments) {
+    const output = [];
+    for (const word of words || []) {
+      if (!word.text || !word.bbox || (Number.isFinite(word.confidence) && word.confidence < 42)) continue;
+      const segment = {
+        text: word.text.trim(),
+        x: word.bbox.x0 / scale,
+        y: word.bbox.y0 / scale,
+        width: (word.bbox.x1 - word.bbox.x0) / scale,
+        height: (word.bbox.y1 - word.bbox.y0) / scale,
+        fontSize: Math.max(5, (word.bbox.y1 - word.bbox.y0) * 0.78 / scale),
+        font: "Arial", bold: false, italics: false, source: "ocr"
+      };
+      if (!segment.text || segment.width < 1 || segment.height < 2) continue;
+      if ((nativeSegments || []).some(native => overlapRatio(segment, native) > 0.28)) continue;
+      output.push(segment);
+    }
+    return output;
+  }
+
+  function groupHybridLines(segments) {
+    const sorted = (segments || []).slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    const lines = [];
+    for (const segment of sorted) {
+      let line = lines.find(candidate => Math.abs(candidate.y - segment.y) <=
+        Math.max(2.2, Math.min(candidate.height, segment.height) * 0.42));
+      if (!line) {
+        line = { y: segment.y, height: segment.height, segments: [] };
+        lines.push(line);
+      }
+      line.y = Math.min(line.y, segment.y);
+      line.height = Math.max(line.height, segment.height);
+      line.segments.push(segment);
+    }
+    for (const line of lines) {
+      line.segments.sort((a, b) => a.x - b.x);
+      const merged = [];
+      for (const segment of line.segments) {
+        const prior = merged[merged.length - 1];
+        const gap = prior ? segment.x - (prior.x + prior.width) : Infinity;
+        if (prior && gap < Math.max(3, Math.min(prior.fontSize, segment.fontSize) * 0.48)) {
+          prior.text += (gap > 1.2 && !/\s$/.test(prior.text) ? " " : "") + segment.text;
+          prior.width = Math.max(prior.width, segment.x + segment.width - prior.x);
+          prior.height = Math.max(prior.height, segment.height);
+          prior.fontSize = Math.max(prior.fontSize, segment.fontSize);
+        } else {
+          merged.push(Object.assign({}, segment));
+        }
+      }
+      line.segments = merged;
+    }
+    return lines.sort((a, b) => a.y - b.y);
+  }
+
+  function buildHybridTextFrame(segments, pageWidth, pageHeight) {
+    const lines = groupHybridLines(segments);
+    if (!lines.length) return new docx.Paragraph({ text: "" });
+    const gaps = [];
+    for (let i = 1; i < lines.length; i++) {
+      const gap = lines[i].y - lines[i - 1].y;
+      if (gap >= 5 && gap <= 34) gaps.push(gap);
+    }
+    gaps.sort((a, b) => a - b);
+    const lineSpacing = Math.max(8, Math.min(22, gaps.length ? gaps[Math.floor(gaps.length / 2)] : 12));
+    const tabPositions = [];
+    lines.forEach(line => line.segments.forEach(segment => {
+      if (segment.x > 1 && !tabPositions.some(position => Math.abs(position - segment.x) < 1.5)) {
+        tabPositions.push(segment.x);
+      }
+    }));
+    tabPositions.sort((a, b) => a - b);
+    const children = [];
+    const firstBreaks = Math.max(0, Math.min(80, Math.round(lines[0].y / lineSpacing)));
+    if (firstBreaks) children.push(new docx.TextRun({ text: "", break: firstBreaks }));
+    lines.forEach((line, lineIndex) => {
+      line.segments.forEach(segment => {
+        if (segment.x > 1) children.push(new docx.TextRun({ text: "\t" }));
+        children.push(new docx.TextRun({
+          text: segment.text,
+          font: segment.font || "Arial",
+          size: Math.round(Math.max(5, Math.min(42, segment.fontSize || 10)) * 2),
+          color: segment.color || "202020",
+          bold: !!segment.bold,
+          italics: !!segment.italics
+        }));
+      });
+      if (lineIndex < lines.length - 1) {
+        const delta = lines[lineIndex + 1].y - line.y;
+        const breaks = Math.max(1, Math.min(8, Math.round(delta / lineSpacing)));
+        children.push(new docx.TextRun({ text: "", break: breaks }));
+      }
+    });
+    return new docx.Paragraph({
+      children,
+      tabStops: tabPositions.map(position => ({
+        type: docx.TabStopType ? docx.TabStopType.LEFT : "left",
+        position: Math.max(20, Math.round(position * 20))
+      })),
+      frame: {
+        type: "absolute",
+        position: { x: 0, y: 0 },
+        width: Math.round(pageWidth * 20),
+        height: Math.round(pageHeight * 20),
+        anchor: {
+          horizontal: docx.FrameAnchorType ? docx.FrameAnchorType.PAGE : "page",
+          vertical: docx.FrameAnchorType ? docx.FrameAnchorType.PAGE : "page"
+        },
+        wrap: docx.FrameWrap ? docx.FrameWrap.NONE : "none"
+      },
+      spacing: {
+        before: 0, after: 0,
+        line: Math.round(lineSpacing * 20),
+        lineRule: docx.LineRuleType ? docx.LineRuleType.EXACT : "exact"
+      },
+      wordWrap: false,
+      keepLines: true,
+      widowControl: false
+    });
+  }
+
+  async function canvasToJpegBytes(canvas, quality) {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality || 0.91));
+    if (blob) return new Uint8Array(await blob.arrayBuffer());
+    const dataUrl = canvas.toDataURL("image/jpeg", quality || 0.91);
+    const binary = atob(dataUrl.split(",")[1]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  function makePageBackground(bytes, pageWidth, pageHeight) {
+    const image = new docx.ImageRun({
+      type: "jpg",
+      data: bytes,
+      transformation: {
+        width: pageWidth * 96 / 72,
+        height: pageHeight * 96 / 72
+      },
+      floating: {
+        horizontalPosition: {
+          relative: docx.HorizontalPositionRelativeFrom ? docx.HorizontalPositionRelativeFrom.PAGE : "page",
+          offset: 0
+        },
+        verticalPosition: {
+          relative: docx.VerticalPositionRelativeFrom ? docx.VerticalPositionRelativeFrom.PAGE : "page",
+          offset: 0
+        },
+        behindDocument: true,
+        allowOverlap: true,
+        lockAnchor: true,
+        wrap: { type: docx.TextWrappingType ? docx.TextWrappingType.NONE : "none" }
+      }
+    });
+    return new docx.Paragraph({
+      children: [image],
+      spacing: { before: 0, after: 0 }
+    });
+  }
+
   async function convert() {
     if (state.busy || !state.file || !state.pageCount) return;
     if (!window.pdfjsLib || !window.docx || !window.MyToolsOCR || !window.Tesseract) {
@@ -251,6 +515,7 @@
 
     const mode = el("output-mode").value;
     const language = el("ocr-language").value || "eng";
+    const ocrImages = el("ocr-images") ? el("ocr-images").checked : true;
     state.busy = true;
     convertButton.disabled = true;
     el("change-file").disabled = true;
@@ -261,23 +526,36 @@
       pdf = await pdfjsLib.getDocument({ data: await state.file.arrayBuffer() }).promise;
       const editableSections = [];
       const faithfulSections = [];
+      const layoutSections = [];
       const transcript = [];
       let extractedCharacters = 0;
+      let embeddedOcrWords = 0;
+
       for (let i = 0; i < pages.length; i++) {
         const pageNumber = pages[i];
         const page = await pdf.getPage(pageNumber);
-        const viewport = page.getViewport({ scale: mode === "faithful" ? 1.5 : 1.35 });
+        const pageSize = page.getViewport({ scale: 1 });
+        const baseScale = mode === "layout" ? 1.65 : mode === "faithful" ? 1.5 : 1.35;
+        const scale = Math.min(baseScale, 1800 / Math.max(pageSize.width, pageSize.height));
+        const viewport = page.getViewport({ scale });
         const canvas = document.createElement("canvas");
-        const context = canvas.getContext("2d", { alpha: false });
+        const context = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         await page.render({ canvasContext: context, viewport }).promise;
 
         const content = await page.getTextContent({ includeMarkedContent: false });
         const nativeLines = extractLines(content.items);
-        let layoutLines = nativeLines;
+        const nativeSegments = mode === "layout"
+          ? getNativeSegments(content.items, content.styles, viewport, scale)
+          : [];
         let pageText = nativeLines.map(line => line.text).join("\n");
-        if (pageText.replace(/\s/g, "").length < 5) {
+        const operatorList = mode === "layout" ? await page.getOperatorList() : null;
+        const containsImages = mode === "layout" && pageHasImages(operatorList);
+        const needsOcr = pageText.replace(/\s/g, "").length < 5 ||
+          (mode === "layout" && containsImages && ocrImages);
+        let recognized = null;
+        if (needsOcr) {
           if (!ocrWorker) {
             progress(Math.round((i / pages.length) * 82), "Loading OCR language data…");
             ocrWorker = await MyToolsOCR.createWorker(language, (fraction, label) => {
@@ -285,43 +563,69 @@
               progress(percent, label || "Recognizing text");
             });
           }
-          const recognized = await MyToolsOCR.recognizeCanvas(canvas, ocrWorker);
-          pageText = recognized.text;
-          layoutLines = ocrLines(recognized.words, mode === "faithful" ? 1.5 : 1.35, canvas.height);
+          recognized = await MyToolsOCR.recognizeCanvas(canvas, ocrWorker);
+          if (pageText.replace(/\s/g, "").length < 5) pageText = recognized.text;
+        }
+
+        let layoutLines = nativeLines;
+        if (pageText.replace(/\s/g, "").length < 5 && recognized) {
+          layoutLines = ocrLines(recognized.words, scale, canvas.height);
           if (!layoutLines.length && pageText) {
-            layoutLines = pageText.split(/\r?\n/).filter(Boolean).map((text, index) => ({ text, x: 0, y: page.getViewport({ scale: 1 }).height - 18 - index * 14, fontSize: 11 }));
+            layoutLines = pageText.split(/\r?\n/).filter(Boolean).map((text, index) => ({
+              text, x: 0, y: pageSize.height - 18 - index * 14, fontSize: 11, segments: []
+            }));
           }
         }
         extractedCharacters += pageText.length;
         transcript.push({ page: pageNumber, text: pageText });
 
-        if (mode === "faithful") {
-          const dataUrl = canvas.toDataURL("image/png");
-          const base64 = dataUrl.split(",")[1];
-          const binary = atob(base64);
-          const bytes = new Uint8Array(binary.length);
-          for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
-          const pageWidthPoints = viewport.width / 1.5;
-          const pageHeightPoints = viewport.height / 1.5;
-          const imageWidth = Math.round(pageWidthPoints * 4 / 3);
-          const imageHeight = Math.round(pageHeightPoints * 4 / 3);
+        if (mode === "layout") {
+          const ocrSegments = recognized
+            ? getOcrSegments(recognized.words, scale, nativeSegments)
+            : [];
+          embeddedOcrWords += ocrSegments.length;
+          const allSegments = nativeSegments.concat(ocrSegments);
+          for (const segment of allSegments) {
+            const sampled = sampleAndMaskText(context, segment, scale);
+            segment.color = sampled.color;
+          }
+          const backgroundBytes = await canvasToJpegBytes(canvas, 0.92);
+          const textFrame = buildHybridTextFrame(allSegments, pageSize.width, pageSize.height);
+          layoutSections.push({
+            properties: {
+              page: {
+                size: { width: Math.round(pageSize.width * 20), height: Math.round(pageSize.height * 20) },
+                margin: { top: 0, right: 0, bottom: 0, left: 0 },
+                marginHeader: 0, marginFooter: 0
+              }
+            },
+            children: [
+              makePageBackground(backgroundBytes, pageSize.width, pageSize.height),
+              textFrame
+            ]
+          });
+        } else if (mode === "faithful") {
+          const backgroundBytes = await canvasToJpegBytes(canvas, 0.94);
           faithfulSections.push({
             properties: {
               page: {
-                size: { width: Math.round(pageWidthPoints * 20), height: Math.round(pageHeightPoints * 20) },
+                size: { width: Math.round(pageSize.width * 20), height: Math.round(pageSize.height * 20) },
                 margin: { top: 0, right: 0, bottom: 0, left: 0 }
               }
             },
             children: [new docx.Paragraph({
-              spacing: { before: 0, after: 0, line: 240 },
+              spacing: { before: 0, after: 0 },
               children: [new docx.ImageRun({
-                data: bytes,
-                transformation: { width: imageWidth, height: imageHeight }
+                type: "jpg",
+                data: backgroundBytes,
+                transformation: {
+                  width: pageSize.width * 96 / 72,
+                  height: pageSize.height * 96 / 72
+                }
               })]
             })]
           });
         } else {
-          const pageSize = page.getViewport({ scale: 1 });
           editableSections.push({
             properties: {
               page: {
@@ -332,17 +636,22 @@
             children: makeLayoutChildren(layoutLines, pageSize.height, pageSize.width)
           });
         }
+
         page.cleanup();
         canvas.width = 1; canvas.height = 1;
-        progress(Math.round(((i + 1) / pages.length) * 82), "Processing page " + (i + 1) + " of " + pages.length);
+        progress(Math.round(((i + 1) / pages.length) * 82),
+          mode === "layout" ? "Rebuilding page design and editable text " + (i + 1) + " of " + pages.length :
+          "Processing page " + (i + 1) + " of " + pages.length);
       }
 
-      if (extractedCharacters < 1 && mode !== "faithful") {
+      if (extractedCharacters < 1 && mode !== "faithful" && mode !== "layout") {
         throw new Error("No text could be recognized. Try a clearer scan or another OCR language.");
       }
       progress(88, "Building Word document…");
       let sections;
-      if (mode === "faithful") {
+      if (mode === "layout") {
+        sections = layoutSections;
+      } else if (mode === "faithful") {
         const transcriptParagraphs = [
           new docx.Paragraph({ text: "Recognized text (OCR)", heading: docx.HeadingLevel.HEADING_1 })
         ];
@@ -365,9 +674,11 @@
       const wordDocument = new docx.Document({
         creator: "My Tools",
         title: safeFilename(el("output-name").value),
-        description: mode === "faithful"
-          ? "Original PDF page images with OCR text transcript."
-          : "Editable text with reconstructed page positions and typography.",
+        description: mode === "layout"
+          ? "Layout-faithful PDF page design with a separately editable text layer and OCR for image text."
+          : mode === "faithful"
+            ? "Original PDF page images with OCR text transcript."
+            : "Editable text with reconstructed page positions and typography.",
         sections
       });
       const blob = await docx.Packer.toBlob(wordDocument);
@@ -378,9 +689,14 @@
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
       progress(100, "Done — your Word document is ready.");
+      const summary = mode === "layout"
+        ? " Original design, tables, graphics and page backgrounds are preserved. Text is editable in a separate overlay; " +
+          (embeddedOcrWords ? embeddedOcrWords + " words were additionally recognized inside images." : "OCR was used where needed.")
+        : mode === "faithful"
+          ? " Original page appearance is preserved as images; OCR text is included after the pages."
+          : " Editable text created with reconstructed line positions and approximate typography. Check complex columns and tables.";
       status("Converted " + pages.length + (pages.length === 1 ? " page" : " pages") +
-        ". Recognized " + extractedCharacters.toLocaleString() + " characters. " +
-        (mode === "faithful" ? "Original page appearance preserved as images; OCR text is included after the pages." : "Editable text created with reconstructed line positions and approximate typography. Check complex columns and tables.") +
+        ". Recognized " + extractedCharacters.toLocaleString() + " characters." + summary +
         " Downloaded " + safeFilename(el("output-name").value) + ".docx.", "success");
     } catch (error) {
       console.error("PDF to Word conversion failed:", error);
@@ -396,6 +712,7 @@
       el("change-file").disabled = false;
     }
   }
+
   function documentCreateLink(url, filename) {
     const link = document.createElement("a");
     link.href = url;
