@@ -112,10 +112,10 @@
     }).filter(line => line.text).sort((a, b) => b.y - a.y);
   }
 
-  function ocrLines(words, scale) {
+  function ocrLines(words, scale, canvasHeight) {
     const positioned = (words || []).filter(word => word.text && word.bbox).map(word => ({
       text: word.text, x: word.bbox.x0 / scale,
-      y: (word.bbox.y0 + word.bbox.y1) / (2 * scale),
+      y: (canvasHeight - (word.bbox.y0 + word.bbox.y1) / 2) / scale,
       width: (word.bbox.x1 - word.bbox.x0) / scale,
       fontSize: Math.max(6, (word.bbox.y1 - word.bbox.y0) * 0.78 / scale)
     })).sort((a, b) => Math.abs(a.y - b.y) > 3 ? a.y - b.y : a.x - b.x);
@@ -287,7 +287,7 @@
           }
           const recognized = await MyToolsOCR.recognizeCanvas(canvas, ocrWorker);
           pageText = recognized.text;
-          layoutLines = ocrLines(recognized.words, mode === "faithful" ? 1.5 : 1.35);
+          layoutLines = ocrLines(recognized.words, mode === "faithful" ? 1.5 : 1.35, canvas.height);
           if (!layoutLines.length && pageText) {
             layoutLines = pageText.split(/\r?\n/).filter(Boolean).map((text, index) => ({ text, x: 0, y: page.getViewport({ scale: 1 }).height - 18 - index * 14, fontSize: 11 }));
           }
