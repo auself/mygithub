@@ -48,4 +48,14 @@ window.TOOLS = [
     path: "PDF Tools/PDF to Word (DOCX)/index.html",
     status: "available"
   }
+  {
+    id: "image-to-pdf-ocr",
+    name: "Image to PDF (OCR)",
+    category: "image",
+    description: "Convert image collections into PDFs or reconstruct clean, printable documents with AI-powered OCR.",
+    keywords: ["image", "photo", "scan", "pdf", "ocr", "ai", "document", "printable", "jpg", "png", "webp", "reconstruct"],
+    icon: "file-image",
+    path: "Image Tools/Image to PDF (OCR)/index.html",
+    status: "available"
+  },
 ];
