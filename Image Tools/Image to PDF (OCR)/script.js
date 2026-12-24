@@ -23,13 +23,19 @@ function imageData(file){return new Promise((resolve,reject)=>{const reader=new 
 async function pdfReadyImage(file){const raw=await imageData(file);if(file.type!=="image/webp")return raw;const image=await imageDimensions(raw);const canvas=document.createElement("canvas");canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext("2d");const bitmap=await createImageBitmap(file);ctx.drawImage(bitmap,0,0);bitmap.close();return canvas.toDataURL("image/png")}\nfunction imageDimensions(data){return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve({width:im.naturalWidth,height:im.naturalHeight});im.onerror=reject;im.src=data})}
 function pageOrientation(dims){const pref=$("orientation").value;return pref==="auto"?(dims.width>dims.height?"landscape":"portrait"):pref}
 async function standardPdf(){
- const content=[];for(let i=0;i<state.files.length;i++){progress(Math.round(i/state.files.length*90),"Preparing image "+(i+1)+" of "+state.files.length);const data=await pdfReadyImage(state.files[i].file);const dim=await imageDimensions(data);const orient=pageOrientation(dim);const size=$("page-size").value;const page={image:data,fit:[size==="fit"?Math.min(dim.width,1100):orient==="landscape"?760:520,size==="fit"?Math.min(dim.height,1500):orient==="landscape"?520:760],alignment:"center",margin:[18,18,18,18]};content.push({stack:[page],pageBreak:i<state.files.length-1?"after":undefined,pageOrientation:orient,pageSize:size==="fit"?[dim.width*0.75+36,dim.height*0.75+36]:size})}
- const doc={pageSize:$("page-size").value==="fit"?"A4":$("page-size").value,pageMargins:[20,20,20,20],content:[]};
- // One image per page; pdfmake's pageBreak keeps the original image unaltered.
- state.files.forEach((_,i)=>{});
- const pages=[];for(let i=0;i<state.files.length;i++){const data=await imageData(state.files[i].file);const dim=await imageDimensions(data);const orient=pageOrientation(dim);const pageSize=$("page-size").value==="fit"?[Math.max(200,dim.width*.75+36),Math.max(200,dim.height*.75+36)]:$("page-size").value;pages.push({image:data,fit:pageSize==="A3"?(orient==="landscape"?[1100,760]:[760,1100]):pageSize==="LEGAL"?(orient==="landscape"?[1000,650]:[650,1000]):pageSize==="LETTER"?(orient==="landscape"?[760,580]:[580,760]):pageSize==="fit"?[dim.width*.75,dim.height*.75]:(orient==="landscape"?[760,520]:[520,760]),alignment:"center",margin:pageSize==="fit"?[18,18,18,18]:[10,10,10,10],pageBreak:i<state.files.length-1?"after":undefined,pageOrientation:orient,pageSize:pageSize==="fit"?[dim.width*.75+36,dim.height*.75+36]:pageSize})}
- const definition={pageSize:$("page-size").value==="fit"?"A4":$("page-size").value,pageMargins:18,content:pages.map((p,i)=>({image:p.image,fit:p.fit,alignment:"center",margin:p.margin,pageBreak:i<pages.length-1?"after":undefined,pageOrientation:p.pageOrientation,pageSize:p.pageSize}))};
- progress(95,"Building PDF…");await new Promise((resolve,reject)=>{try{pdfMake.createPdf(definition).download(safeName(),()=>resolve())}catch(e){reject(e)}})
+ const pages=[];
+ for(let i=0;i<state.files.length;i++){
+  progress(Math.round(i/state.files.length*85),"Preparing image "+(i+1)+" of "+state.files.length);
+  const data=await pdfReadyImage(state.files[i].file);
+  const dim=await imageDimensions(data);
+  const orient=pageOrientation(dim);
+  const selected=$("page-size").value;
+  const fit=selected==="A3"?(orient==="landscape"?[1100,760]:[760,1100]):selected==="LEGAL"?(orient==="landscape"?[1000,650]:[650,1000]):selected==="LETTER"?(orient==="landscape"?[760,580]:[580,760]):(orient==="landscape"?[760,520]:[520,760]);
+  pages.push({image:data,fit,alignment:"center",margin:[8,8,8,8],pageOrientation:orient,pageBreak:i<state.files.length-1?"after":undefined});
+ }
+ const definition={pageSize:$("page-size").value==="fit"?"A4":$("page-size").value,pageMargins:18,content:pages};
+ progress(95,"Building PDF…");
+ await new Promise((resolve,reject)=>{try{pdfMake.createPdf(definition).download(safeName(),()=>resolve())}catch(e){reject(e)}});
 }
 function extractText(result){if(result.output_text)return result.output_text;if(result.output){for(const item of result.output)for(const c of item.content||[])if(c.type==="output_text"||c.type==="text")return c.text}if(result.choices?.[0]?.message?.content){const c=result.choices[0].message.content;return Array.isArray(c)?c.map(x=>x.text||"").join("\n"):c}throw new Error("The AI response did not contain document text.")}
 function parseJson(text){const clean=text.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();const a=clean.indexOf("{"),b=clean.lastIndexOf("}");if(a<0||b<a)throw new Error("AI did not return valid structured document data.");return JSON.parse(clean.slice(a,b+1))}
