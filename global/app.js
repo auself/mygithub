@@ -116,7 +116,13 @@
       html = section("Recently used", "Pick up where you left off.", toolCards(recentTools));
     } else if (page === "settings") {
       const theme = utils.read("theme", "system");
-      html = '<section class="settings-card"><h3>Appearance</h3><p>Choose how My Tools looks on this device.</p><div class="theme-options">' +
+      const ai = window.MyToolsAPI.getAISettings();
+      html = '<section class="settings-card"><h3>AI provider</h3><p>Use one endpoint URL and API key for any compatible AI provider. These settings are saved only in this browser.</p>' +
+        '<div class="settings-field"><label for="ai-endpoint">Endpoint URL</label><input id="ai-endpoint" type="url" placeholder="https://api.example.com/v1" value="' + escape(ai.endpoint) + '" autocomplete="url"></div>' +
+        '<div class="settings-field"><label for="ai-api-key">API key</label><input id="ai-api-key" type="password" placeholder="Enter your API key" value="' + escape(ai.apiKey) + '" autocomplete="off"></div>' +
+        '<div class="settings-actions"><button class="theme-option active" id="save-ai-settings">Save settings</button><button class="theme-option" id="clear-ai-settings">Clear</button></div>' +
+        '<p id="ai-settings-status" class="settings-status" aria-live="polite"></p></section>' +
+        '<section class="settings-card"><h3>Appearance</h3><p>Choose how My Tools looks on this device.</p><div class="theme-options">' +
         ["light", "dark", "system"].map(value => '<button class="theme-option ' + (theme === value ? "active" : "") + '" data-theme-choice="' + value + '">' + value[0].toUpperCase() + value.slice(1) + '</button>').join("") +
         '</div></section><section class="settings-card"><h3>Local activity</h3><p>Favorites, theme preference and recently used tools are stored in this browser.</p><button class="section-action" id="clear-recent">Clear recently used history</button></section>';
     } else if (page === "about") {
@@ -193,6 +199,24 @@
     if (themeChoice) {
       setTheme(themeChoice.dataset.themeChoice);
       render();
+      return;
+    }
+    if (event.target.id === "save-ai-settings") {
+      const endpoint = $("#ai-endpoint").value.trim();
+      const apiKey = $("#ai-api-key").value.trim();
+      try {
+        window.MyToolsAPI.saveAISettings({ endpoint, apiKey });
+        $("#ai-settings-status").textContent = "AI settings saved in this browser.";
+      } catch (error) {
+        $("#ai-settings-status").textContent = error.message;
+      }
+      return;
+    }
+    if (event.target.id === "clear-ai-settings") {
+      window.MyToolsAPI.clearAISettings();
+      $("#ai-endpoint").value = "";
+      $("#ai-api-key").value = "";
+      $("#ai-settings-status").textContent = "AI settings cleared.";
       return;
     }
     if (event.target.id === "clear-recent") {
