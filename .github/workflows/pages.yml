@@ -3,6 +3,7 @@ name: Deploy My Tools to GitHub Pages
 on:
   push:
     branches:
+      - main
       - feature/dashboard-foundation
   workflow_dispatch:
 
