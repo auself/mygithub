@@ -47,7 +47,7 @@ window.TOOLS = [
     icon: "file-ms-word",
     path: "PDF Tools/PDF to Word (DOCX)/index.html",
     status: "available"
-  }
+  },
   {
     id: "image-to-pdf-ocr",
     name: "Image to PDF (OCR)",
@@ -57,5 +57,5 @@ window.TOOLS = [
     icon: "file-image",
     path: "Image Tools/Image to PDF (OCR)/index.html",
     status: "available"
-  },
+  }
 ];
